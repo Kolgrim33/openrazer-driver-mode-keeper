@@ -10,28 +10,69 @@ fi
 
 VENDOR_ID="${VENDOR_ID:-1532}"
 PRODUCT_ID="${PRODUCT_ID:-00B9}"
-INTERVAL_SECONDS="${INTERVAL_SECONDS:-5}"
+
+INTERVAL_SECONDS="${INTERVAL_SECONDS:-30}"
+RESTORE_COOLDOWN_SECONDS="${RESTORE_COOLDOWN_SECONDS:-60}"
+LOG_INTERVAL_SECONDS="${LOG_INTERVAL_SECONDS:-300}"
 
 VENDOR_ID="${VENDOR_ID^^}"
 PRODUCT_ID="${PRODUCT_ID^^}"
 
-if ! [[ "$INTERVAL_SECONDS" =~ ^[0-9]+$ ]] || [[ "$INTERVAL_SECONDS" -lt 1 ]]; then
-  echo "ERROR: INTERVAL_SECONDS must be a positive integer." >&2
-  exit 1
-fi
+for var in INTERVAL_SECONDS RESTORE_COOLDOWN_SECONDS LOG_INTERVAL_SECONDS; do
+  value="${!var}"
+  if ! [[ "$value" =~ ^[0-9]+$ ]] || [[ "$value" -lt 1 ]]; then
+    echo "ERROR: $var must be a positive integer." >&2
+    exit 1
+  fi
+done
 
 echo "Starting OpenRazer Driver Mode Keeper for ${VENDOR_ID}:${PRODUCT_ID}"
-echo "Checking every ${INTERVAL_SECONDS} second(s)."
+echo "Check interval: ${INTERVAL_SECONDS}s"
+echo "Restore cooldown: ${RESTORE_COOLDOWN_SECONDS}s"
+echo "Log interval: ${LOG_INTERVAL_SECONDS}s"
+
+declare -A last_restore
+declare -A last_log
+declare -A skipped
 
 while true; do
+  now="$(date +%s)"
+
   while IFS= read -r modefile; do
     current="$(od -An -tx1 -N2 "$modefile" 2>/dev/null | tr -d ' \n' || true)"
 
-    if [[ "$current" != "0300" ]]; then
-      if printf '\x03\x00' > "$modefile" 2>/dev/null; then
-        echo "$(date -Is) Restored driver mode on $modefile; was ${current:-unknown}"
-      else
+    if [[ "$current" == "0300" ]]; then
+      continue
+    fi
+
+    previous_restore="${last_restore[$modefile]:-0}"
+
+    if (( now - previous_restore < RESTORE_COOLDOWN_SECONDS )); then
+      skipped["$modefile"]="$(( ${skipped[$modefile]:-0} + 1 ))"
+      continue
+    fi
+
+    previous_log="${last_log[$modefile]:-0}"
+
+    if printf '\x03\x00' > "$modefile" 2>/dev/null; then
+      last_restore["$modefile"]="$now"
+
+      if (( now - previous_log >= LOG_INTERVAL_SECONDS )); then
+        skip_count="${skipped[$modefile]:-0}"
+
+        if (( skip_count > 0 )); then
+          echo "$(date -Is) Restored driver mode on $modefile; was ${current:-unknown}; skipped ${skip_count} cooldown attempt(s)"
+        else
+          echo "$(date -Is) Restored driver mode on $modefile; was ${current:-unknown}"
+        fi
+
+        last_log["$modefile"]="$now"
+        skipped["$modefile"]=0
+      fi
+    else
+      if (( now - previous_log >= LOG_INTERVAL_SECONDS )); then
         echo "$(date -Is) ERROR: failed to write driver mode to $modefile" >&2
+        last_log["$modefile"]="$now"
       fi
     fi
   done < <(find /sys/devices -path "*0003:${VENDOR_ID}:${PRODUCT_ID}.*" -name device_mode -print 2>/dev/null)

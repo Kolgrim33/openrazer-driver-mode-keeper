@@ -3,11 +3,14 @@ Description=Keep selected OpenRazer device in driver mode
 Documentation=https://github.com/bloopybae/openrazer-driver-mode-keeper
 After=multi-user.target
 
+StartLimitIntervalSec=10min
+StartLimitBurst=3
+
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/openrazer-driver-mode-keeper
-Restart=always
-RestartSec=5
+Restart=on-failure
+RestartSec=30
 
 [Install]
 WantedBy=multi-user.target
