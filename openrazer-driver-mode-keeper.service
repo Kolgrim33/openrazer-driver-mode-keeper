@@ -1,16 +1,29 @@
 [Unit]
-Description=Keep selected OpenRazer device in driver mode
-Documentation=https://github.com/bloopybae/openrazer-driver-mode-keeper
-After=multi-user.target
-
-StartLimitIntervalSec=10min
-StartLimitBurst=3
+Description=OpenRazer Driver Mode Keeper
+After=multi-user.target openrazer-daemon.service
+Wants=openrazer-daemon.service
 
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/openrazer-driver-mode-keeper
-Restart=on-failure
-RestartSec=30
+Restart=always
+RestartSec=5
+
+# Security Sandboxing
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/openrazer-driver-mode-keeper.conf
+ReadWritePaths=/sys
+
+PrivateTmp=true
+ProtectKernelTunables=false
+ProtectKernelModules=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
 
 [Install]
 WantedBy=multi-user.target
